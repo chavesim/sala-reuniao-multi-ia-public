@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sala_reuniao}
+      POSTGRES_USER: ${POSTGRES_USER:-reuniao_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?configure POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - sala_reuniao_pgdata:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reuniao_user} -d ${POSTGRES_DB:-sala_reuniao}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sala-reuniao-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4000:4000"
+    env_file:
+      - .env
+    environment:
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:?configure DATABASE_URL}
+      DRIVE_MIRROR_DIR: /app/memoria-drive-seed
+    volumes:
+      - ./docs/memoria-drive-seed:/app/memoria-drive-seed
+      - sala_reuniao_chatgpt_state:/app/chatgpt-state
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sala-reuniao-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:4000
+      VITE_WS_URL: ws://localhost:4000/ws
+    depends_on:
+      - backend
+    networks:
+      - sala-reuniao-net
+
+volumes:
+  sala_reuniao_pgdata:
+  sala_reuniao_chatgpt_state:
+
+networks:
+  sala-reuniao-net:
+    driver: bridge
